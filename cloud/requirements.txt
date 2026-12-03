@@ -1,0 +1,13 @@
+fastapi
+uvicorn
+streamlit
+pandas
+scikit-learn
+joblib
+requests
+pydantic
+sqlalchemy
+psycopg2-binary
+numpy
+paho-mqtt
+python-multipart

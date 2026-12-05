@@ -28,7 +28,7 @@ try:
         
         # تحويل إلى JSON وإرسال
         payload = json.dumps(d)
-        c.publish("m2i2a/equipe07/edge/capteurs", payload, qos=1)
+        c.publish("m2i2a/equipe11/edge/capteurs", payload, qos=1)
         
         print(f"Sent: {payload}")
         time.sleep(1) # الانتظار ثانية واحدة

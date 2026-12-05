@@ -15,3 +15,8 @@ services:
       - "1880:1880"
     depends_on:
       - mosquitto
+    volumes:
+      - nodered_data:/data
+
+volumes:
+  nodered_data:

@@ -7,3 +7,12 @@ venv/
 # System files
 .DS_Store
 Thumbs.db
+# Node-RED / Fog (local runtime, secrets)
+node_modules/
+.npm/
+*.db
+*.db-journal
+flows_cred.json
+.config.*
+*.backup
+passwd

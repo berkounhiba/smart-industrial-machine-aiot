@@ -1,0 +1,34 @@
+{
+  "features": [
+    "Air temperature [K]",
+    "Process temperature [K]",
+    "Rotational speed [rpm]",
+    "Torque [Nm]",
+    "Tool wear [min]"
+  ],
+  "target": "Machine failure",
+  "train_size": 0.7,
+  "validation_size": 0.15,
+  "test_size": 0.15,
+  "random_state": 42,
+  "stratify": true,
+  "scaler": "StandardScaler",
+  "scaler_fit_on": "train",
+  "rows": {
+    "train": 7000,
+    "validation": 1500,
+    "test": 1500
+  },
+  "failures": {
+    "train": 237,
+    "validation": 51,
+    "test": 51
+  },
+  "data_file": "ai4i2020.csv",
+  "data_sha256": "bcf8dbc0acae2397cf04f9940df83daac16da9417c66a04df9de61ce8e6425eb",
+  "versions": {
+    "python": "3.11.18",
+    "pandas": "3.1.2",
+    "scikit-learn": "1.9.1"
+  }
+}

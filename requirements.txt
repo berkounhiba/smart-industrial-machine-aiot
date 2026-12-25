@@ -3,5 +3,6 @@ uvicorn
 streamlit
 pandas
 scikit-learn
+imbalanced-learn
 joblib
 requests

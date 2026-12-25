@@ -3,6 +3,9 @@ uvicorn
 streamlit
 pandas
 scikit-learn
+imbalanced-learn
+matplotlib
+seaborn
 joblib
 requests
 pydantic

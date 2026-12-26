@@ -53,22 +53,11 @@ Mesures à reporter dans le tableau du rapport (étiquettes de l'annexe F.7) :
 | RAM statique | sortie de compilation Wokwi (« Global variables use … bytes ») | [M] |
 | Temps d'inférence | `micros()` dans le simulateur | [I] indicatif |
 
-## Intégrer le modèle dans le sketch FreeRTOS de l'Edge
+## Modèle dans le sketch FreeRTOS de l'Edge
 
-Ajouter `model.h` au projet Wokwi principal, puis, dans `ProcessingTask`, après le filtrage et les conversions :
+Le modèle tourne aussi dans le sketch principal (`edge/sketch.ino`, avec sa copie `edge/model.h`) : `processingTask` l'appelle sur les valeurs filtrées et converties, et le JSON MQTT porte `"edge_prediction"` (0, 1, ou `null` si la machine est arrêtée). Voir `edge/README.md`. L'API Cloud ignore ce champ supplémentaire tant qu'il n'est pas ajouté au schéma `Measurement`.
 
-```cpp
-#include "model.h"
-Eloquent::ML::Port::RandomForest edgeModel;
-
-// Valeurs déjà converties (K, tr/min, N·m, min), dans l'ordre du modèle
-float x[5] = { airTempK, processTempK, rpm, torqueNm, toolWearMin };
-int edgePrediction = edgeModel.predict(x);   // 0 = normal, 1 = risque de panne
-```
-
-Puis ajouter `edgePrediction` au message envoyé dans `ProcessedQueue` et au JSON MQTT, par exemple `"edge_prediction": 1`. L'API Cloud ignore ce champ supplémentaire tant qu'il n'est pas ajouté au schéma `Measurement`.
-
-**Attention aux plages de valeurs :** le modèle a appris sur AI4I 2020 (couple autour de 40 ± 10 N·m, usure de 0 à 250 min). Avec le potentiomètre actuel (3,8 N·m) et une usure de quelques fractions de minute, ses décisions n'ont pas de sens. C'est pour cela que la qualité de l'Edge se mesure par le rejeu de `test_data.h`. Pour la démonstration en direct, il faut ramener le potentiomètre à environ 3 à 77 N·m et accélérer l'usure.
+**Attention aux plages de valeurs :** le modèle a appris sur AI4I 2020 (couple autour de 40 ± 10 N·m, usure de 0 à 250 min). Avec le potentiomètre au minimum (3,8 N·m) et une usure de quelques fractions de minute, ses décisions n'ont pas de sens. C'est pour cela que la qualité de l'Edge se mesure par le rejeu de `test_data.h`. Pour la démonstration en direct, il faut mettre le potentiomètre vers le milieu (le sketch couvre 3,8 à 76,6 N·m) et accélérer l'usure.
 
 ## Limites
 

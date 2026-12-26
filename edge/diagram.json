@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "author": "Hadjer Achlaf",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": -4.76, "attrs": {} },
+    {
+      "type": "wokwi-dht22",
+      "id": "dht1",
+      "top": -172.5,
+      "left": 23.4,
+      "attrs": { "temperature": "27.8" }
+    },
+    {
+      "type": "wokwi-ds18b20",
+      "id": "temp1",
+      "top": -77.93,
+      "left": -245.52,
+      "attrs": { "temperature": "38.7" }
+    },
+    { "type": "wokwi-potentiometer", "id": "pot1", "top": -212.5, "left": -77, "attrs": {} },
+    {
+      "type": "wokwi-clock-generator",
+      "id": "clk1",
+      "top": 105.6,
+      "left": -76.8,
+      "attrs": { "frequency": "25" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": 3.95,
+      "left": -105.6,
+      "attrs": { "value": "4700" }
+    }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+    [ "dht1:GND", "esp:GND.2", "black", [ "v0", "h28.8" ] ],
+    [ "esp:4", "dht1:SDA", "green", [ "h4.84", "v-124.8", "h-9.6", "v-19.2", "h-38.4" ] ],
+    [ "temp1:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "esp:15", "temp1:DQ", "green", [ "v0" ] ],
+    [ "temp1:GND", "esp:GND.2", "black", [ "v0" ] ],
+    [ "esp:27", "clk1:CLK", "green", [ "h-14.21" ] ],
+    [ "dht1:VCC", "esp:3V3", "red", [ "v0", "h-28.8" ] ],
+    [ "pot1:VCC", "esp:3V3", "red", [ "v19.2", "h8.8", "v0" ] ],
+    [ "esp:34", "pot1:SIG", "limegreen", [ "h0" ] ],
+    [ "pot1:GND", "esp:GND.2", "black", [ "v76.8", "h134.4" ] ],
+    [ "temp1:DQ", "r1:1", "green", [ "v38.4", "h124.8" ] ],
+    [ "r1:2", "esp:3V3", "green", [ "v0", "h56.4" ] ]
+  ],
+  "dependencies": {}
+}

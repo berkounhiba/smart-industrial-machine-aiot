@@ -1,0 +1,7 @@
+split,modele,pannes_detectees,pannes_ratees,fausses_alertes,recall,precision,f1,accuracy,fidelite
+validation,professeur v2 (Cloud/Fog),46.0,5.0,73.0,0.901961,0.386555,0.541176,0.948,1.0
+validation,élève distillé 15x5 (Edge),45.0,6.0,50.0,0.882353,0.473684,0.616438,0.962667,0.973333
+validation,témoin 15x5 sans distillation,46.0,5.0,128.0,0.901961,0.264368,0.408889,0.911333,0.956667
+test,professeur v2 (Cloud/Fog),45.0,6.0,80.0,0.882353,0.36,0.511364,0.942667,1.0
+test,élève distillé 15x5 (Edge),40.0,11.0,54.0,0.784314,0.425532,0.551724,0.956667,0.962
+test,témoin 15x5 sans distillation,45.0,6.0,139.0,0.882353,0.244565,0.382979,0.903333,0.946

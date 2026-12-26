@@ -1,0 +1,59 @@
+{
+  "experiment": "04_random_forest",
+  "experiments": {
+    "sans_traitement": {
+      "rf_params": {
+        "n_estimators": 300,
+        "random_state": 42,
+        "n_jobs": -1
+      }
+    },
+    "class_weight": {
+      "rf_params": {
+        "n_estimators": 300,
+        "random_state": 42,
+        "n_jobs": -1
+      },
+      "class_weight": "balanced"
+    },
+    "SMOTE": {
+      "rf_params": {
+        "n_estimators": 300,
+        "random_state": 42,
+        "n_jobs": -1
+      },
+      "smote_params": {
+        "k_neighbors": 5,
+        "random_state": 42
+      }
+    }
+  },
+  "cv": {
+    "n_splits": 5,
+    "n_repeats": 3,
+    "on": "train"
+  },
+  "selection_metric": "average_precision",
+  "selected": "sans_traitement",
+  "target_recall": 0.85,
+  "threshold": 0.08333333333333333,
+  "threshold_chosen_on": "out-of-fold train predictions",
+  "decision_rule": "failure if predict_proba(x)[:, 1] >= threshold",
+  "model_file": "model.joblib",
+  "scaler_file": "data/preprocessed/scaler.joblib",
+  "features": [
+    "Air temperature [K]",
+    "Process temperature [K]",
+    "Rotational speed [rpm]",
+    "Torque [Nm]",
+    "Tool wear [min]"
+  ],
+  "target": "Machine failure",
+  "data_sha256": "bcf8dbc0acae2397cf04f9940df83daac16da9417c66a04df9de61ce8e6425eb",
+  "versions": {
+    "python": "3.11.18",
+    "pandas": "3.1.2",
+    "scikit-learn": "1.9.1",
+    "imbalanced-learn": "0.14.2"
+  }
+}

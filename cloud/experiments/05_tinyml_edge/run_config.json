@@ -1,0 +1,62 @@
+{
+  "experiment": "05_tinyml_edge",
+  "method": "distillation",
+  "teacher": {
+    "file": "models/v2/model_v2.joblib",
+    "version": "v2",
+    "threshold": 0.08333333333333333,
+    "size_kb": 6461.0
+  },
+  "teacher_labels": "out-of-fold predictions on train, StratifiedKFold(5, shuffle, random_state=42), proba >= threshold",
+  "student": {
+    "type": "RandomForestClassifier",
+    "n_estimators": 15,
+    "max_depth": 5,
+    "random_state": 42,
+    "inputs": "raw values, no scaler",
+    "nodes": 757,
+    "model_h_kb": 89.7
+  },
+  "grid": {
+    "n_estimators": [
+      5,
+      7,
+      9,
+      11,
+      13,
+      15
+    ],
+    "max_depth": [
+      4,
+      5,
+      6,
+      7,
+      8
+    ]
+  },
+  "selection": "validation, true labels: recall >= target_recall, then best f1, then fewest nodes",
+  "target_recall": 0.85,
+  "export": {
+    "tool": "micromlgen",
+    "files": [
+      "edge/tinyml/model.h",
+      "edge/tinyml/test_data.h"
+    ],
+    "decision_rule": "majority vote, tie -> 0"
+  },
+  "features": [
+    "Air temperature [K]",
+    "Process temperature [K]",
+    "Rotational speed [rpm]",
+    "Torque [Nm]",
+    "Tool wear [min]"
+  ],
+  "target": "Machine failure",
+  "data_sha256": "bcf8dbc0acae2397cf04f9940df83daac16da9417c66a04df9de61ce8e6425eb",
+  "versions": {
+    "python": "3.13.18",
+    "pandas": "3.1.2",
+    "scikit-learn": "1.9.1",
+    "micromlgen": "1.1.28"
+  }
+}

@@ -1,0 +1,7 @@
+split,model,seuil,pannes_detectees,pannes_ratees,fausses_alertes,recall,precision,f1,balanced_accuracy,accuracy,roc_auc,pr_auc
+validation,RF sans_traitement @ seuil retenu,0.083333,46.0,5.0,73.0,0.901961,0.386555,0.541176,0.925791,0.948,0.977699,0.762412
+validation,RF sans_traitement @ 0.5,0.5,34.0,17.0,5.0,0.666667,0.871795,0.755556,0.831608,0.985333,0.977699,0.762412
+validation,baseline 03 (arbre SMOTE),0.5,44.0,7.0,94.0,0.862745,0.318841,0.465608,0.898936,0.932667,0.913206,0.466488
+test,RF sans_traitement @ seuil retenu,0.083333,45.0,6.0,80.0,0.882353,0.36,0.511364,0.913571,0.942667,0.963741,0.797399
+test,RF sans_traitement @ 0.5,0.5,29.0,22.0,4.0,0.568627,0.878788,0.690476,0.782933,0.982667,0.963741,0.797399
+test,baseline 03 (arbre SMOTE),0.5,44.0,7.0,105.0,0.862745,0.295302,0.44,0.895141,0.925333,0.937584,0.489673

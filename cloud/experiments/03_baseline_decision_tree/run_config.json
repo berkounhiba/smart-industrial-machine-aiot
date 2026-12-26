@@ -1,0 +1,42 @@
+{
+  "experiment": "03_baseline_decision_tree",
+  "experiments": {
+    "class_weight": {
+      "tree_params": {
+        "max_depth": 5,
+        "random_state": 42
+      },
+      "class_weight": "balanced"
+    },
+    "SMOTE": {
+      "tree_params": {
+        "max_depth": 5,
+        "random_state": 42
+      },
+      "smote_params": {
+        "k_neighbors": 5,
+        "random_state": 42
+      }
+    }
+  },
+  "selection_metric": "f1",
+  "selection_split": "validation",
+  "selected": "SMOTE",
+  "model_file": "model.joblib",
+  "scaler_file": "data/preprocessed/scaler.joblib",
+  "features": [
+    "Air temperature [K]",
+    "Process temperature [K]",
+    "Rotational speed [rpm]",
+    "Torque [Nm]",
+    "Tool wear [min]"
+  ],
+  "target": "Machine failure",
+  "data_sha256": "bcf8dbc0acae2397cf04f9940df83daac16da9417c66a04df9de61ce8e6425eb",
+  "versions": {
+    "python": "3.11.18",
+    "pandas": "3.1.2",
+    "scikit-learn": "1.9.1",
+    "imbalanced-learn": "0.14.2"
+  }
+}

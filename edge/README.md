@@ -20,9 +20,11 @@ Le projet Wokwi contient `sketch.ino`, `diagram.json`, `libraries.txt` et `model
 | Température du procédé | DS18B20 (pull-up 4,7 kΩ) | GPIO 15 | °C + 273,15 → K |
 | Couple | Potentiomètre | GPIO 34 (ADC) | 0 à 4095 → 3,8 à 76,6 N·m |
 | Vitesse de rotation | Générateur d'horloge 25 Hz | GPIO 27 (interruption) | impulsions × 60 000 / durée (ms) → tr/min |
-| Usure de l'outil | calculée | | minutes cumulées tant que la machine tourne |
+| Usure de l'outil | calculée | | temps de fonctionnement × 60 (1 s → 1 min d'usure), remise à 0 à 250 min |
 
 Moyenne glissante sur 5 mesures pour les températures, le couple et la vitesse.
+
+**Usure accélérée :** en temps réel, l'usure resterait proche de 0 pendant une démonstration, alors qu'elle va de 0 à 253 min dans AI4I 2020. `WEAR_TIME_FACTOR = 60` fait passer d'une usure neuve à 250 min en un peu plus de 4 min de fonctionnement. À `TOOL_LIFE_MAX_MIN = 250` min, l'outil est considéré comme remplacé : l'usure revient à 0 et le moniteur série affiche `TOOL REPLACED`. Cette borne garde l'usure dans le domaine d'AI4I (pannes d'usure entre 198 et 253 min) et dans l'échelle de la jauge du Fog (0 à 250 min).
 
 ## Tâches FreeRTOS
 
@@ -49,6 +51,17 @@ Pour la démonstration, avec les valeurs par défaut du diagramme (air 300,95 K,
 
 Ces valeurs viennent de `cloud/experiments/05_tinyml_edge/student.joblib` (le même modèle en Python), testé avec un pas de 3,6 N·m. Il faut donc tourner le potentiomètre vers le milieu au lancement de la simulation. Le risque au couple minimal sort du domaine d'AI4I (couple autour de 40 ± 10 N·m) : ce n'est pas un résultat fiable.
 
+Avec l'usure accélérée, l'usure intervient aussi (mêmes températures et vitesse, couple testé de 5 en 5 N·m, usure de 2 en 2 min) :
+
+| Couple | Usure qui déclenche le risque |
+|---|---|
+| 20 N·m | 226 min ou plus |
+| 25 à 45 N·m | aucune (toujours normal jusqu'à 250 min) |
+| 50 et 55 N·m | 206 min ou plus |
+| 60 N·m | 204 min ou plus |
+
+Scénario de démonstration : régler le potentiomètre vers 55 N·m (environ 70 % de sa course). Après environ 3 min 30 s de fonctionnement (usure 206 min), le risque apparaît. Le remplacement de l'outil à 250 min le fait disparaître.
+
 ## Envoi MQTT
 
 - Broker : `broker.hivemq.com:1883` (public, sans authentification), Wi-Fi `Wokwi-GUEST`
@@ -57,7 +70,7 @@ Ces valeurs viennent de `cloud/experiments/05_tinyml_edge/student.joblib` (le m�
 
 ```json
 {
-  "timestamp_ms": 123456,
+  "timestamp_ms": 1798365600000,
   "air_temperature_K": 300.95,
   "process_temperature_K": 311.85,
   "rotational_speed_rpm": 1500,
@@ -67,5 +80,7 @@ Ces valeurs viennent de `cloud/experiments/05_tinyml_edge/student.joblib` (le m�
   "edge_prediction": 1
 }
 ```
+
+`timestamp_ms` est l'heure de la mesure, en millisecondes depuis le 1er janvier 1970 UTC (ici le 27/12/2026 à 10 h 00 UTC). L'ESP32 règle son horloge par NTP (`pool.ntp.org`, puis `time.google.com`) au démarrage, en attendant au plus 10 s la première réponse. Tant que NTP n'a pas répondu, `timestamp_ms` vaut `millis()`, le temps écoulé depuis le démarrage : le Fog le remplace alors par son heure de réception (toute valeur sous 10¹² ms). La vérification de l'âge des données dans `monitorTask` utilise toujours `millis()`.
 
 Les sept premiers champs sont ceux du schéma `Measurement` de l'API Cloud (`cloud/api/main.py`). `edge_prediction` est en plus : pour l'instant, le Fog (Node-RED) et l'API Cloud l'ignorent.

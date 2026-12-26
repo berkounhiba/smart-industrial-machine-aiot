@@ -5,6 +5,8 @@
 #include <DallasTemperature.h>
 #include <ArduinoJson.h>
 #include <math.h>
+#include <time.h>
+#include <sys/time.h>
 #include <WiFi.h>
 #include <PubSubClient.h>
 
@@ -51,6 +53,17 @@ const unsigned long DATA_TIMEOUT_MS = 7000;
 const char* WIFI_SSID = "Wokwi-GUEST";
 const char* WIFI_PASSWORD = "";
 
+// ================= NTP CONFIGURATION =================
+// Clock kept in UTC: timestamp_ms is milliseconds since 1970-01-01 UTC
+const char* NTP_SERVER_1 = "pool.ntp.org";
+const char* NTP_SERVER_2 = "time.google.com";
+
+// Any time before 2024-01-01 means the clock is not synchronized yet
+const time_t VALID_EPOCH_MIN = 1704067200;
+
+// Maximum wait for the first NTP answer in setup
+const unsigned long NTP_WAIT_MS = 10000;
+
 // ================= MQTT CONFIGURATION =================
 const char* MQTT_SERVER = "broker.hivemq.com";
 const int MQTT_PORT = 1883;
@@ -78,7 +91,8 @@ struct RawData {
   int potADC;
   unsigned long pulses;
   unsigned long elapsedMs;
-  unsigned long timestamp;
+  unsigned long timestamp;   // millis(), for the data age check
+  uint64_t epochMs;          // NTP time in ms (UTC), 0 if not synchronized
 };
 
 struct MachineData {
@@ -89,7 +103,8 @@ struct MachineData {
   float toolWearMin;
   bool machineRunning;
   int edgePrediction;   // 0 = normal, 1 = failure risk, -1 = not computed
-  unsigned long timestamp;
+  unsigned long timestamp;   // millis(), for the data age check
+  uint64_t epochMs;          // NTP time in ms (UTC), 0 if not synchronized
 };
 
 // ================= FREERTOS QUEUES =================
@@ -114,8 +129,14 @@ const float TORQUE_MIN = 3.8;
 const float TORQUE_MAX = 76.6;
 
 // ================= TOOL WEAR =================
+// Accelerated for the demonstration: 1 s of running = 1 min of wear,
+// so the AI4I range (0 to 253 min) is covered in about 4 minutes
 float accumulatedToolWearMin = 0.0;
-const float WEAR_TIME_FACTOR = 1.0;
+const float WEAR_TIME_FACTOR = 60.0;
+
+// End of tool life: the tool is replaced and the wear goes back to 0
+// (AI4I 2020: tool wear failures between 198 and 253 min)
+const float TOOL_LIFE_MAX_MIN = 250.0;
 
 // ================= FILTER FUNCTION =================
 float movingAverage(
@@ -149,6 +170,20 @@ void startWiFi() {
   Serial.println("Connecting to WiFi...");
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD, 6);
+}
+
+// ================= NTP TIME =================
+// Current time in ms since 1970-01-01 UTC, or 0 while NTP has not answered
+uint64_t epochMs() {
+  struct timeval tv;
+  gettimeofday(&tv, NULL);
+
+  if (tv.tv_sec < VALID_EPOCH_MIN) {
+    return 0;
+  }
+
+  return (uint64_t)tv.tv_sec * 1000ULL +
+         (uint64_t)(tv.tv_usec / 1000);
 }
 
 // ================= MQTT CONNECTION =================
@@ -224,6 +259,7 @@ void acquisitionTask(void *parameter) {
     interrupts();
 
     data.timestamp = millis();
+    data.epochMs = epochMs();
 
     // Send data to processing task
     xQueueSend(rawQueue, &data, portMAX_DELAY);
@@ -344,6 +380,16 @@ void processingTask(void *parameter) {
           WEAR_TIME_FACTOR;
       }
 
+      // Tool replaced at the end of its life
+      if (accumulatedToolWearMin >= TOOL_LIFE_MAX_MIN) {
+
+        Serial.println(
+          "TOOL REPLACED: tool wear reset to 0 min"
+        );
+
+        accumulatedToolWearMin = 0.0;
+      }
+
       machine.toolWearMin =
         accumulatedToolWearMin;
 
@@ -368,8 +414,9 @@ void processingTask(void *parameter) {
         machine.edgePrediction = edgeModel.predict(x);
       }
 
-      // 11. Timestamp
+      // 11. Timestamps (acquisition time)
       machine.timestamp = raw.timestamp;
+      machine.epochMs = raw.epochMs;
 
       // 12. Update shared data for monitor task
       portENTER_CRITICAL(&dataMux);
@@ -464,6 +511,10 @@ void monitorTask(void *parameter) {
     Serial.print("Torque: ");
     Serial.print(data.torqueNm);
     Serial.println(" Nm");
+
+    Serial.print("Tool Wear: ");
+    Serial.print(data.toolWearMin);
+    Serial.println(" min");
 
     Serial.println("------------------------------------");
 
@@ -577,7 +628,13 @@ void serialTask(void *parameter) {
       // Create JSON
       StaticJsonDocument<384> doc;
 
-      doc["timestamp_ms"] = machine.timestamp;
+      // NTP time (ms since 1970 UTC). Until NTP answers, millis():
+      // the Fog then uses its own reception time instead
+      if (machine.epochMs > 0) {
+        doc["timestamp_ms"] = machine.epochMs;
+      } else {
+        doc["timestamp_ms"] = machine.timestamp;
+      }
       doc["air_temperature_K"] = machine.airTempK;
       doc["process_temperature_K"] = machine.processTempK;
       doc["rotational_speed_rpm"] = machine.rpm;
@@ -728,6 +785,46 @@ void setup() {
   } else {
 
     Serial.println("WiFi FAILED (20 s)");
+  }
+
+  // Start NTP, clock in UTC. SNTP keeps running in the background
+  // and resynchronizes the clock periodically
+  configTime(0, 0, NTP_SERVER_1, NTP_SERVER_2);
+
+  if (WiFi.status() == WL_CONNECTED) {
+
+    Serial.print("Waiting for NTP...");
+
+    unsigned long t1 = millis();
+
+    while (epochMs() == 0 &&
+           millis() - t1 < NTP_WAIT_MS) {
+
+      delay(250);
+      Serial.print(".");
+    }
+
+    Serial.println();
+  }
+
+  if (epochMs() > 0) {
+
+    time_t now = time(NULL);
+    struct tm utc;
+    gmtime_r(&now, &utc);
+
+    char timeText[32];
+    strftime(timeText, sizeof(timeText),
+             "%Y-%m-%d %H:%M:%S", &utc);
+
+    Serial.print("NTP OK, UTC time: ");
+    Serial.println(timeText);
+
+  } else {
+
+    Serial.println(
+      "NTP not synchronized: timestamp_ms = millis() until it is"
+    );
   }
 
   // Configure MQTT

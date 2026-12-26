@@ -57,7 +57,7 @@ Mesures à reporter dans le tableau du rapport (étiquettes de l'annexe F.7) :
 
 Le modèle tourne aussi dans le sketch principal (`edge/sketch.ino`, avec sa copie `edge/model.h`) : `processingTask` l'appelle sur les valeurs filtrées et converties, et le JSON MQTT porte `"edge_prediction"` (0, 1, ou `null` si la machine est arrêtée). Voir `edge/README.md`. L'API Cloud ignore ce champ supplémentaire tant qu'il n'est pas ajouté au schéma `Measurement`.
 
-**Attention aux plages de valeurs :** le modèle a appris sur AI4I 2020 (couple autour de 40 ± 10 N·m, usure de 0 à 250 min). Avec le potentiomètre au minimum (3,8 N·m) et une usure de quelques fractions de minute, ses décisions n'ont pas de sens. C'est pour cela que la qualité de l'Edge se mesure par le rejeu de `test_data.h`. Pour la démonstration en direct, il faut mettre le potentiomètre vers le milieu (le sketch couvre 3,8 à 76,6 N·m) et accélérer l'usure.
+**Attention aux plages de valeurs :** le modèle a appris sur AI4I 2020 (couple autour de 40 ± 10 N·m, usure de 0 à 250 min). Avec le potentiomètre au minimum (3,8 N·m) et une usure de quelques fractions de minute, ses décisions n'ont pas de sens. C'est pour cela que la qualité de l'Edge se mesure par le rejeu de `test_data.h`. Pour la démonstration en direct, il faut mettre le potentiomètre vers le milieu (le sketch couvre 3,8 à 76,6 N·m). L'usure est accélérée dans le sketch principal (1 s de fonctionnement = 1 min d'usure, remise à 0 à 250 min), voir `edge/README.md`.
 
 ## Limites
 

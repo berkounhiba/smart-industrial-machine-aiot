@@ -14,8 +14,8 @@ CREATE TABLE IF NOT EXISTS predictions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     measurement_id INTEGER REFERENCES measurements(id),
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-    label INTEGER,
-    risk REAL,
+    label INTEGER,            -- 0 = normal, 1 = failure risk
+    risk REAL,                -- probability between 0 and 1
     model_version TEXT
 );
 
@@ -23,8 +23,10 @@ CREATE TABLE IF NOT EXISTS model_versions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     version TEXT UNIQUE,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-    file_path TEXT,
+    file_path TEXT,           -- relative to cloud/models/
     accuracy REAL,
     f1 REAL,
+    threshold REAL,           -- failure if predict_proba >= threshold
+    pr_auc REAL,              -- on the 70/15/15 test set
     is_active INTEGER DEFAULT 0
 );

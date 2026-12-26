@@ -1,65 +1,22 @@
+import re
+import shutil
 import sqlite3
+import sys
+from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
-from database.db import get_db, init_db
 
-import shutil
-from pathlib import Path
-from fastapi import UploadFile, File, Form
+# Make cloud/ importable whatever folder uvicorn is started from.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from database.db import MODELS_DIR, get_db, init_db  # noqa: E402
 
-DB_PATH = "cloud.db"
+VERSION_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,49}$")
+
 app = FastAPI(title="Cloud - Smart Industrial Maintenance")
-MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
 MODELS_DIR.mkdir(exist_ok=True)
-
-
-def get_db():
-    db = sqlite3.connect(DB_PATH)
-    db.row_factory = sqlite3.Row   # lets us read rows like dictionaries
-    return db
-
-
-def init_db():
-    db = get_db()
-    db.executescript("""
-    CREATE TABLE IF NOT EXISTS measurements (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        received_at TEXT DEFAULT CURRENT_TIMESTAMP,
-        device_ts_ms INTEGER,
-        air_temperature_K REAL,
-        process_temperature_K REAL,
-        rotational_speed_rpm REAL,
-        torque_Nm REAL,
-        tool_wear_min REAL,
-        machine_running INTEGER
-    );
-
-    CREATE TABLE IF NOT EXISTS predictions (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        measurement_id INTEGER REFERENCES measurements(id),
-        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-        label INTEGER,            -- 0 = normal, 1 = anomaly / failure risk
-        risk REAL,                -- probability between 0 and 1
-        model_version TEXT
-    );
-
-    CREATE TABLE IF NOT EXISTS model_versions (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        version TEXT UNIQUE,
-        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-        file_path TEXT,
-        accuracy REAL,
-        f1 REAL,
-        is_active INTEGER DEFAULT 0
-    );
-    """)
-    db.commit()
-    db.close()
-
-
 init_db()
 
 
@@ -85,88 +42,121 @@ def health():
 @app.post("/api/mesures")
 def receive_measurement(m: Measurement):
     db = get_db()
-    cur = db.execute(
-        """INSERT INTO measurements
-           (device_ts_ms, air_temperature_K, process_temperature_K,
-            rotational_speed_rpm, torque_Nm, tool_wear_min, machine_running)
-           VALUES (?, ?, ?, ?, ?, ?, ?)""",
-        (m.timestamp_ms, m.air_temperature_K, m.process_temperature_K,
-         m.rotational_speed_rpm, m.torque_Nm, m.tool_wear_min,
-         int(m.machine_running)),
-    )
-    measurement_id = cur.lastrowid
-    if m.prediction is not None:
-        db.execute(
-            """INSERT INTO predictions (measurement_id, label, risk, model_version)
-               VALUES (?, ?, ?, ?)""",
-            (measurement_id, m.prediction, m.risk, m.model_version),
+    try:
+        cur = db.execute(
+            """INSERT INTO measurements
+               (device_ts_ms, air_temperature_K, process_temperature_K,
+                rotational_speed_rpm, torque_Nm, tool_wear_min, machine_running)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (m.timestamp_ms, m.air_temperature_K, m.process_temperature_K,
+             m.rotational_speed_rpm, m.torque_Nm, m.tool_wear_min,
+             int(m.machine_running)),
         )
-    db.commit()
-    db.close()
+        measurement_id = cur.lastrowid
+        if m.prediction is not None:
+            db.execute(
+                """INSERT INTO predictions (measurement_id, label, risk, model_version)
+                   VALUES (?, ?, ?, ?)""",
+                (measurement_id, m.prediction, m.risk, m.model_version),
+            )
+        db.commit()
+    finally:
+        db.close()
     return {"ok": True, "id": measurement_id}
 
 
 @app.get("/api/mesures")
 def list_measurements(limit: int = 100):
     db = get_db()
-    rows = db.execute(
-        "SELECT * FROM measurements ORDER BY id DESC LIMIT ?", (limit,)
-    ).fetchall()
-    db.close()
+    try:
+        rows = db.execute(
+            "SELECT * FROM measurements ORDER BY id DESC LIMIT ?", (limit,)
+        ).fetchall()
+    finally:
+        db.close()
     return [dict(r) for r in rows]
 
 
 @app.get("/api/predictions")
 def list_predictions(limit: int = 100):
     db = get_db()
-    rows = db.execute(
-        "SELECT * FROM predictions ORDER BY id DESC LIMIT ?", (limit,)
-    ).fetchall()
-    db.close()
+    try:
+        rows = db.execute(
+            "SELECT * FROM predictions ORDER BY id DESC LIMIT ?", (limit,)
+        ).fetchall()
+    finally:
+        db.close()
     return [dict(r) for r in rows]
 
 
 @app.get("/api/modele/latest")
 def latest_model():
+    """File of the active model. Its decision threshold is in the X-Model-Threshold header."""
     db = get_db()
-    row = db.execute(
-        "SELECT * FROM model_versions WHERE is_active = 1 ORDER BY id DESC LIMIT 1"
-    ).fetchone()
-    db.close()
+    try:
+        row = db.execute(
+            "SELECT * FROM model_versions WHERE is_active = 1 ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+    finally:
+        db.close()
     if row is None:
         raise HTTPException(status_code=404, detail="No active model yet")
-    return FileResponse(row["file_path"], headers={"X-Model-Version": row["version"]})
+
+    path = (MODELS_DIR / row["file_path"]).resolve()
+    if MODELS_DIR.resolve() not in path.parents or not path.is_file():
+        raise HTTPException(status_code=500, detail=f"Model file missing for {row['version']}")
+
+    headers = {"X-Model-Version": row["version"]}
+    if row["threshold"] is not None:
+        headers["X-Model-Threshold"] = repr(row["threshold"])
+    if row["pr_auc"] is not None:
+        headers["X-Model-PR-AUC"] = repr(row["pr_auc"])
+    return FileResponse(path, filename=path.name, headers=headers)
+
 
 @app.post("/api/modeles")
 def register_model(
     version: str = Form(...),
     accuracy: float = Form(...),
     f1: float = Form(...),
+    threshold: Optional[float] = Form(None),
+    pr_auc: Optional[float] = Form(None),
     activate: bool = Form(False),
     file: UploadFile = File(...),
 ):
-    """Register a new model version (called by the training step)."""
-    folder = MODELS_DIR / version
-    folder.mkdir(exist_ok=True)
-    dest = folder / file.filename
-    with open(dest, "wb") as out:
-        shutil.copyfileobj(file.file, out)
+    """Register a new model version (called by retrain.py)."""
+    if not VERSION_PATTERN.match(version):
+        raise HTTPException(status_code=422, detail="Invalid version name")
+    if threshold is not None and not 0 <= threshold <= 1:
+        raise HTTPException(status_code=422, detail="threshold must be between 0 and 1")
 
     db = get_db()
     try:
-        db.execute(
-            "INSERT INTO model_versions (version, file_path, accuracy, f1, is_active) "
-            "VALUES (?, ?, ?, ?, 0)",
-            (version, str(dest), accuracy, f1),
-        )
-        if activate:
-            db.execute("UPDATE model_versions SET is_active = 0")
-            db.execute("UPDATE model_versions SET is_active = 1 WHERE version = ?", (version,))
-        db.commit()
-    except sqlite3.IntegrityError:
+        # Check before writing, so an existing model file is never overwritten.
+        if db.execute("SELECT 1 FROM model_versions WHERE version = ?", (version,)).fetchone():
+            raise HTTPException(status_code=409, detail=f"Version {version} already exists")
+
+        relative = f"{version}/model_{version}.joblib"
+        dest = MODELS_DIR / relative
+        dest.parent.mkdir(exist_ok=True)
+        with open(dest, "wb") as out:
+            shutil.copyfileobj(file.file, out)
+
+        try:
+            db.execute(
+                "INSERT INTO model_versions (version, file_path, accuracy, f1, threshold, pr_auc, is_active) "
+                "VALUES (?, ?, ?, ?, ?, ?, 0)",
+                (version, relative, accuracy, f1, threshold, pr_auc),
+            )
+            if activate:
+                db.execute("UPDATE model_versions SET is_active = 0")
+                db.execute("UPDATE model_versions SET is_active = 1 WHERE version = ?", (version,))
+            db.commit()
+        except sqlite3.IntegrityError:
+            dest.unlink(missing_ok=True)
+            raise HTTPException(status_code=409, detail=f"Version {version} already exists")
+    finally:
         db.close()
-        raise HTTPException(status_code=409, detail=f"Version {version} already exists")
-    db.close()
     return {"ok": True, "version": version, "active": activate}
 
 
@@ -174,8 +164,10 @@ def register_model(
 def list_models():
     """History of all model versions."""
     db = get_db()
-    rows = db.execute("SELECT * FROM model_versions ORDER BY id DESC").fetchall()
-    db.close()
+    try:
+        rows = db.execute("SELECT * FROM model_versions ORDER BY id DESC").fetchall()
+    finally:
+        db.close()
     return [dict(r) for r in rows]
 
 
@@ -183,29 +175,33 @@ def list_models():
 def activate_model(version: str):
     """Make a version the active one (also used for rollback)."""
     db = get_db()
-    row = db.execute("SELECT id FROM model_versions WHERE version = ?", (version,)).fetchone()
-    if row is None:
+    try:
+        row = db.execute("SELECT id FROM model_versions WHERE version = ?", (version,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Unknown version")
+        db.execute("UPDATE model_versions SET is_active = 0")
+        db.execute("UPDATE model_versions SET is_active = 1 WHERE version = ?", (version,))
+        db.commit()
+    finally:
         db.close()
-        raise HTTPException(status_code=404, detail="Unknown version")
-    db.execute("UPDATE model_versions SET is_active = 0")
-    db.execute("UPDATE model_versions SET is_active = 1 WHERE version = ?", (version,))
-    db.commit()
-    db.close()
     return {"ok": True, "active": version}
+
 
 @app.get("/api/retrain/status")
 def retrain_status(threshold: int = 500):
     """Tells whether enough new data has arrived since the last model."""
     db = get_db()
-    last = db.execute(
-        "SELECT created_at FROM model_versions ORDER BY id DESC LIMIT 1"
-    ).fetchone()
-    if last:
-        n = db.execute(
-            "SELECT COUNT(*) FROM measurements WHERE received_at > ?",
-            (last["created_at"],),
-        ).fetchone()[0]
-    else:
-        n = db.execute("SELECT COUNT(*) FROM measurements").fetchone()[0]
-    db.close()
+    try:
+        last = db.execute(
+            "SELECT created_at FROM model_versions ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        if last:
+            n = db.execute(
+                "SELECT COUNT(*) FROM measurements WHERE received_at > ?",
+                (last["created_at"],),
+            ).fetchone()[0]
+        else:
+            n = db.execute("SELECT COUNT(*) FROM measurements").fetchone()[0]
+    finally:
+        db.close()
     return {"new_measurements": n, "threshold": threshold, "should_retrain": n >= threshold}

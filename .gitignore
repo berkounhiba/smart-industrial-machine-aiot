@@ -16,3 +16,5 @@ flows_cred.json
 .config.*
 *.backup
 passwd
+# Fog service: model cache and buffer when run outside Docker
+fog/fog_service/data/

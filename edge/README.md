@@ -83,4 +83,4 @@ Scénario de démonstration : régler le potentiomètre vers 55 N·m (environ 70
 
 `timestamp_ms` est l'heure de la mesure, en millisecondes depuis le 1er janvier 1970 UTC (ici le 27/12/2026 à 10 h 00 UTC). L'ESP32 règle son horloge par NTP (`pool.ntp.org`, puis `time.google.com`) au démarrage, en attendant au plus 10 s la première réponse. Tant que NTP n'a pas répondu, `timestamp_ms` vaut `millis()`, le temps écoulé depuis le démarrage : le Fog le remplace alors par son heure de réception (toute valeur sous 10¹² ms). La vérification de l'âge des données dans `monitorTask` utilise toujours `millis()`.
 
-Les sept premiers champs sont ceux du schéma `Measurement` de l'API Cloud (`cloud/api/main.py`). `edge_prediction` est en plus : pour l'instant, le Fog (Node-RED) et l'API Cloud l'ignorent.
+Les sept premiers champs sont ceux du schéma `Measurement` de l'API Cloud (`cloud/api/main.py`). `edge_prediction` est en plus : le service d'inférence du Fog le reprend dans son résultat (`m2i2a/equipe11/fog/resultats`), à côté de sa propre prédiction ; l'API Cloud l'ignore pour l'instant.

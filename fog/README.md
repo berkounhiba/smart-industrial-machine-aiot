@@ -36,3 +36,54 @@ ESP32 (simulé sous Wokwi) → broker public HiveMQ (`m2i2a/equipe11/edge/capteu
 
 \- Le pont Mosquitto → HiveMQ a été abandonné, remplacé par le relais Node-RED.
 
+
+## Service d'inférence du Fog (`fog_service/`)
+
+`fog_service/service.py` (conteneur `fog_inference`) complète la chaîne Edge → Fog → Cloud :
+
+1. il s'abonne à `m2i2a/equipe11/edge/capteurs` sur le Mosquitto local (QoS 1), où Node-RED relaie les messages de HiveMQ ;
+2. il applique le modèle actif du Cloud (v2 : StandardScaler + Random Forest, risque de panne si `predict_proba >= 0,083`). Pas de prédiction quand la machine est arrêtée, comme sur l'Edge ;
+3. il publie le résultat sur `m2i2a/equipe11/fog/resultats` (QoS 1) ;
+4. il envoie la mesure et sa prédiction au Cloud (`POST /api/mesures`).
+
+Message publié :
+
+```json
+{"timestamp_ms": 1798365602000, "prediction": 1, "risk": 0.46, "threshold": 0.0833,
+ "model_version": "v2", "edge_prediction": 1, "fog_received_ms": 1798374888459, "inference_ms": 43.6}
+```
+
+`prediction`, `risk` et `model_version` valent `null` quand la machine est arrêtée. `edge_prediction` reprend la décision TinyML de l'ESP32. `fog_received_ms` et `inference_ms` servent aux mesures de latence du scénario S2.
+
+**Modèle :** téléchargé depuis le Cloud (`GET /api/modele/latest`) et gardé en cache dans le volume `fog_data`. Toutes les 5 min, le service demande au Cloud quel modèle est actif et le recharge s'il a changé (nouvelle version après ré-entraînement, ou retour arrière). Si le Cloud ne répond pas au démarrage, il utilise le modèle en cache.
+
+**Tampon :** chaque mesure est écrite dans une base SQLite (`/data/buffer.db`) et n'en sort qu'une fois acceptée par le Cloud. Si le Cloud ou le réseau est coupé, le Fog continue de prédire et de publier, et les mesures en attente partent dans l'ordre au retour du Cloud. Au-delà de 100 000 mesures en attente, les plus anciennes sont supprimées.
+
+### Lancer
+
+1. Cloud sur le même PC, joignable depuis Docker : depuis `cloud/`, `uvicorn api.main:app --host 0.0.0.0 --port 8000`.
+2. Depuis `fog/` : `docker compose up -d --build`.
+3. Suivre le service : `docker compose logs -f fog`.
+
+Si le Cloud tourne sur une autre machine, remplacer `CLOUD_URL` dans `docker-compose.yml` par son adresse.
+
+Sans Docker : `pip install -r fog_service/requirements.txt`, puis `python fog_service/service.py`.
+
+Variables d'environnement (valeur par défaut hors Docker) : `MQTT_HOST` (localhost), `MQTT_PORT` (1883), `MQTT_USERNAME` et `MQTT_PASSWORD` (vides : broker anonyme), `MQTT_TOPIC_IN`, `MQTT_TOPIC_OUT`, `CLOUD_URL` (http://127.0.0.1:8000), `DATA_DIR` (`fog_service/data`), `MODEL_CHECK_S` (300), `BUFFER_MAX` (100000).
+
+### Vérifier
+
+- `docker exec mqtt_broker mosquitto_sub -v -t "m2i2a/equipe11/fog/#"` : un résultat par mesure reçue.
+- `curl http://localhost:8000/api/predictions` : les prédictions arrivées dans le Cloud.
+
+### Tests effectués
+
+Hors Docker, avec un broker MQTT Python de test et une copie de l'API Cloud :
+
+- mesure normale (40 N·m, 50 min) : risque 0,00, normal ; mesure à risque (55 N·m, 206 min) : risque 0,46, panne ; machine arrêtée : pas de prédiction ; `timestamp_ms` égal à `millis()` : remplacé par l'heure de réception ; JSON invalide ou champ manquant : message ignoré avec un avertissement ;
+- Cloud arrêté : prédictions et publications continuent, 3 mesures gardées en tampon puis envoyées dans l'ordre au redémarrage du Cloud ;
+- nouvelle version activée dans le Cloud (v3), puis retour à v2 : rechargées en moins de 10 s (`MODEL_CHECK_S=10` pour le test) ;
+- démarrage avec le Cloud arrêté : modèle repris du cache ;
+- temps d'inférence : 40 à 105 ms par mesure sur le PC de test [I].
+
+L'image Docker n'a pas été testée (pas de Docker sur le PC de test).

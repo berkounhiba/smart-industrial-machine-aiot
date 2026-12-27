@@ -18,5 +18,21 @@ services:
     volumes:
       - nodered_data:/data
 
+  fog:
+    build: ./fog_service
+    container_name: fog_inference
+    depends_on:
+      - mosquitto
+    environment:
+      MQTT_HOST: mosquitto
+      # Cloud API on this PC (uvicorn started with --host 0.0.0.0 --port 8000)
+      CLOUD_URL: http://host.docker.internal:8000
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - fog_data:/data
+    restart: unless-stopped
+
 volumes:
   nodered_data:
+  fog_data:

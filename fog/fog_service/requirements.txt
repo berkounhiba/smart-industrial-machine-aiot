@@ -1,0 +1,8 @@
+paho-mqtt>=2.0
+requests
+pandas
+numpy
+joblib
+# Same version as the one that trained the Cloud model
+# (see "versions" in cloud/data/preprocessed/split_config.json)
+scikit-learn==1.9.1

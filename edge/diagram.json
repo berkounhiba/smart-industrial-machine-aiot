@@ -18,7 +18,7 @@
       "left": -245.52,
       "attrs": { "temperature": "38.7" }
     },
-    { "type": "wokwi-potentiometer", "id": "pot1", "top": -212.5, "left": -77, "attrs": {} },
+    { "type": "wokwi-potentiometer", "id": "pot1", "top": -212.5, "left": -77, "attrs": { "value": "512" } },
     {
       "type": "wokwi-clock-generator",
       "id": "clk1",

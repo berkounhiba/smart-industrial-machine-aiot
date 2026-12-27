@@ -1,6 +1,5 @@
 
 #include <Arduino.h>
-#include <DHTesp.h>
 #include <OneWire.h>
 #include <DallasTemperature.h>
 #include <ArduinoJson.h>
@@ -75,7 +74,6 @@ WiFiClient espClient;
 PubSubClient mqttClient(espClient);
 
 // ================= SENSOR OBJECTS =================
-DHTesp dht;
 OneWire oneWire(DS18B20_PIN);
 DallasTemperature ds18b20(&oneWire);
 
@@ -165,6 +163,103 @@ void IRAM_ATTR countPulse() {
   pulseCount++;
 }
 
+// ================= DHT22 READING =================
+// Direct reading of the DHT22 protocol: start pulse, then 40 bits
+// (humidity 16, temperature 16, checksum 8), then the line stays high.
+// The start of the answer can be missed while the pin changes direction,
+// so the bits are aligned on the end of the frame
+
+portMUX_TYPE dhtMux = portMUX_INITIALIZER_UNLOCKED;
+
+// Time spent at this level in us, or -1 after the timeout
+long dhtPhase(int level, unsigned long timeoutUs) {
+  unsigned long start = micros();
+
+  while (digitalRead(DHT_PIN) == level) {
+    if (micros() - start > timeoutUs) {
+      return -1;
+    }
+  }
+
+  return micros() - start;
+}
+
+// Checks a 40-bit frame and extracts the temperature in Celsius
+bool decodeDHT22(uint64_t frame, float &temperature) {
+  uint8_t b[5];
+
+  for (int i = 0; i < 5; i++) {
+    b[i] = (uint8_t)(frame >> (32 - 8 * i));
+  }
+
+  uint8_t sum = b[0] + b[1] + b[2] + b[3];
+  int humidity = (b[0] << 8) | b[1];
+  int value = ((b[2] & 0x7F) << 8) | b[3];
+
+  // Checksum, then DHT22 range (0 to 100 %, -40 to 80 C)
+  if (sum != b[4] || humidity > 1000 || value > 800) {
+    return false;
+  }
+
+  temperature = value * 0.1;
+
+  if (b[2] & 0x80) {
+    temperature = -temperature;
+  }
+
+  return true;
+}
+
+// Returns the temperature in Celsius, or NAN and prints the reason
+float readDHT22() {
+  uint64_t bits = 0;
+  int pulses = 0;
+
+  // Start signal: line low for 2 ms, then released
+  digitalWrite(DHT_PIN, LOW);
+  pinMode(DHT_PIN, OUTPUT);
+  delayMicroseconds(2000);
+  pinMode(DHT_PIN, INPUT_PULLUP);
+
+  // No task switch while the bits arrive (about 5 ms)
+  portENTER_CRITICAL(&dhtMux);
+
+  if (dhtPhase(HIGH, 1000) >= 0) {
+
+    while (pulses < 45) {
+      long lowUs = dhtPhase(LOW, 300);
+      if (lowUs < 0) break;
+
+      long highUs = dhtPhase(HIGH, 300);
+      if (highUs < 0) break;   // line idle: end of the frame
+
+      // Bit = 1 if the high phase is longer than the low phase
+      bits = (bits << 1) | (highUs > lowUs ? 1 : 0);
+      pulses++;
+    }
+  }
+
+  portEXIT_CRITICAL(&dhtMux);
+
+  const uint64_t MASK = 0xFFFFFFFFFFULL;
+  float temperature;
+
+  // The first 6 bits are always 0 (humidity <= 1000), so a frame that
+  // lost some of them is still complete
+  if (pulses >= 34 && decodeDHT22(bits & MASK, temperature)) {
+    return temperature;
+  }
+
+  Serial.printf(
+    "SENSOR ERROR: DHT22 (pulses %d, bits %03lX%08lX)\n",
+    pulses,
+    (unsigned long)(bits >> 32),
+    (unsigned long)(bits & 0xFFFFFFFFUL)
+  );
+
+  return NAN;
+}
+
 // ================= WIFI CONNECTION =================
 void startWiFi() {
   Serial.println("Connecting to WiFi...");
@@ -229,11 +324,8 @@ void acquisitionTask(void *parameter) {
 
     RawData data;
 
-    // Read DHT22
-    TempAndHumidity dhtData =
-      dht.getTempAndHumidity();
-
-    data.airTempC = dhtData.temperature;
+    // Read DHT22 (prints its own errors)
+    data.airTempC = readDHT22();
 
     // Read DS18B20
     ds18b20.requestTemperatures();
@@ -464,136 +556,78 @@ void monitorTask(void *parameter) {
 
     portEXIT_CRITICAL(&dataMux);
 
-    Serial.println();
-    Serial.println("====================================");
-    Serial.println("     MACHINE HEALTH MONITOR");
-    Serial.println("====================================");
-
-    // Check data availability
+    // Silent when the data is fine: serialTask prints the report
     if (!dataAvailable) {
 
-      Serial.println("STATUS: NO DATA");
+      Serial.println("MONITOR: WARNING - NO DATA");
 
-      continue;
+    } else if (millis() - data.timestamp > DATA_TIMEOUT_MS) {
+
+      Serial.println("MONITOR: WARNING - OLD DATA");
+
+    } else if (!isfinite(data.airTempK) ||
+               !isfinite(data.processTempK)) {
+
+      Serial.println("MONITOR: WARNING - INVALID SENSOR DATA");
     }
-
-    // Check data freshness
-    if (millis() - data.timestamp > DATA_TIMEOUT_MS) {
-
-      Serial.println("STATUS: WARNING - OLD DATA");
-
-      continue;
-    }
-
-    // Check sensor validity
-    if (!isfinite(data.airTempK) ||
-        !isfinite(data.processTempK)) {
-
-      Serial.println("STATUS: WARNING - INVALID SENSOR DATA");
-
-      continue;
-    }
-
-    bool warning = false;
-
-    // Display current values
-    Serial.print("Air Temperature: ");
-    Serial.print(data.airTempK);
-    Serial.println(" K");
-
-    Serial.print("Process Temperature: ");
-    Serial.print(data.processTempK);
-    Serial.println(" K");
-
-    Serial.print("RPM: ");
-    Serial.println(data.rpm);
-
-    Serial.print("Torque: ");
-    Serial.print(data.torqueNm);
-    Serial.println(" Nm");
-
-    Serial.print("Tool Wear: ");
-    Serial.print(data.toolWearMin);
-    Serial.println(" min");
-
-    Serial.println("------------------------------------");
-
-    // 1. Air Temperature
-    if (data.airTempK < AIR_TEMP_MIN ||
-        data.airTempK > AIR_TEMP_MAX) {
-
-      Serial.println(
-        "WARNING: Air Temperature ANORMAL!"
-      );
-
-      warning = true;
-    }
-
-    // 2. Process Temperature
-    if (data.processTempK < PROCESS_TEMP_MIN ||
-        data.processTempK > PROCESS_TEMP_MAX) {
-
-      Serial.println(
-        "WARNING: Process Temperature ANORMAL!"
-      );
-
-      warning = true;
-    }
-
-    // 3. RPM
-    if (data.rpm < RPM_MIN ||
-        data.rpm > RPM_MAX) {
-
-      Serial.println("WARNING: RPM ANORMAL!");
-
-      warning = true;
-    }
-
-    // 4. Torque
-    if (data.torqueNm < TORQUE_HEALTH_MIN ||
-        data.torqueNm > TORQUE_HEALTH_MAX) {
-
-      Serial.println("WARNING: Torque ANORMAL!");
-
-      warning = true;
-    }
-
-    // 5. TinyML prediction
-    if (data.edgePrediction == 1) {
-
-      Serial.println(
-        "WARNING: TinyML predicts FAILURE RISK!"
-      );
-
-      warning = true;
-
-    } else if (data.edgePrediction == 0) {
-
-      Serial.println("TinyML: no failure predicted");
-
-    } else {
-
-      Serial.println("TinyML: not computed (machine stopped)");
-    }
-
-    // Final machine status
-    Serial.println("------------------------------------");
-
-    if (warning) {
-
-      Serial.println(
-        "FINAL MACHINE STATUS: ANORMAL"
-      );
-
-    } else {
-
-      Serial.println(
-        "FINAL MACHINE STATUS: NORMAL"
-      );
-    }
-
-    Serial.println("====================================");
   }
+}
+
+// ================= MACHINE REPORT =================
+// Prints one sensor value with NORMAL or ANORMAL, returns true if normal
+bool printSensor(
+  const char* name,
+  float value,
+  const char* unit,
+  float minValue,
+  float maxValue
+) {
+  bool normal = (value >= minValue && value <= maxValue);
+
+  Serial.printf(
+    "%-20s: %8.2f %-4s -> %s\n",
+    name, value, unit, normal ? "NORMAL" : "ANORMAL"
+  );
+
+  return normal;
+}
+
+// Printed under the JSON: sensors, TinyML prediction, final status
+void printReport(const MachineData &data) {
+
+  bool normal = true;
+
+  Serial.println("------------- SENSORS --------------");
+
+  normal &= printSensor("Air Temperature", data.airTempK, "K",
+                        AIR_TEMP_MIN, AIR_TEMP_MAX);
+  normal &= printSensor("Process Temperature", data.processTempK, "K",
+                        PROCESS_TEMP_MIN, PROCESS_TEMP_MAX);
+  normal &= printSensor("Rotational Speed", data.rpm, "rpm",
+                        RPM_MIN, RPM_MAX);
+  normal &= printSensor("Torque", data.torqueNm, "Nm",
+                        TORQUE_HEALTH_MIN, TORQUE_HEALTH_MAX);
+
+  Serial.println("-------- TINYML PREDICTION ---------");
+
+  if (data.edgePrediction == 1) {
+
+    Serial.println("Prediction: 1 -> ANORMAL (failure risk)");
+    normal = false;
+
+  } else if (data.edgePrediction == 0) {
+
+    Serial.println("Prediction: 0 -> NORMAL (no failure)");
+
+  } else {
+
+    Serial.println("Prediction: not computed (machine stopped)");
+  }
+
+  Serial.println("------------------------------------");
+  Serial.print("FINAL MACHINE STATUS: ");
+  Serial.println(normal ? "NORMAL" : "ANORMAL");
+  Serial.println("------------------------------------");
 }
 
 // ================= TASK 4: SERIAL + MQTT =================
@@ -642,23 +676,30 @@ void serialTask(void *parameter) {
       doc["tool_wear_min"] = machine.toolWearMin;
       doc["machine_running"] = machine.machineRunning;
 
-      // TinyML result: 0 or 1, null when not computed
-      if (machine.edgePrediction >= 0) {
-        doc["edge_prediction"] = machine.edgePrediction;
-      } else {
-        doc["edge_prediction"] = nullptr;
-      }
-
-      // Convert JSON to payload
-      size_t payloadLength =
-        serializeJson(doc, payload, sizeof(payload));
-
-      // Display JSON
+      // Display the measurements, then the report under them
       Serial.println("\n========== EDGE DATA ==========");
 
       serializeJsonPretty(doc, Serial);
 
       Serial.println();
+
+      printReport(machine);
+
+      // Added to the MQTT message only (used by the Fog).
+      // TinyML result: 0 or 1, and the same result as text.
+      // Both are null when not computed
+      if (machine.edgePrediction >= 0) {
+        doc["edge_prediction"] = machine.edgePrediction;
+        doc["edge_status"] =
+          (machine.edgePrediction == 1) ? "ANORMAL" : "NORMAL";
+      } else {
+        doc["edge_prediction"] = nullptr;
+        doc["edge_status"] = nullptr;
+      }
+
+      // Convert JSON to payload
+      size_t payloadLength =
+        serializeJson(doc, payload, sizeof(payload));
 
       // 1. WiFi reconnection
       if (WiFi.status() != WL_CONNECTED) {
@@ -737,7 +778,7 @@ void setup() {
   );
 
   // Initialize sensors
-  dht.setup(DHT_PIN, DHTesp::DHT22);
+  pinMode(DHT_PIN, INPUT_PULLUP);
   ds18b20.begin();
 
   // Analog configuration
@@ -850,6 +891,41 @@ void setup() {
     }
   }
 
+  // Create periodic software timer
+  monitorTimer = xTimerCreate(
+    "MonitorTimer",
+    pdMS_TO_TICKS(MONITOR_PERIOD_MS),
+    pdTRUE,
+    NULL,
+    monitorTimerCallback
+  );
+
+  if (monitorTimer == NULL) {
+
+    Serial.println(
+      "ERROR: Monitor Timer creation failed!"
+    );
+
+  } else {
+
+    if (xTimerStart(monitorTimer, 0) == pdPASS) {
+
+      Serial.println(
+        "Monitor Software Timer Started!"
+      );
+
+    } else {
+
+      Serial.println(
+        "ERROR: Monitor Timer start failed!"
+      );
+    }
+  }
+
+  // Last startup message: once the tasks run, serialTask prints the
+  // data and nothing else must be written in the middle of it
+  Serial.println("Starting FreeRTOS tasks...");
+
   // Create Acquisition Task
   if (xTaskCreate(
         acquisitionTask,
@@ -901,41 +977,6 @@ void setup() {
 
     Serial.println("ERROR: Monitor Task failed!");
   }
-
-  // Create periodic software timer
-  monitorTimer = xTimerCreate(
-    "MonitorTimer",
-    pdMS_TO_TICKS(MONITOR_PERIOD_MS),
-    pdTRUE,
-    NULL,
-    monitorTimerCallback
-  );
-
-  if (monitorTimer == NULL) {
-
-    Serial.println(
-      "ERROR: Monitor Timer creation failed!"
-    );
-
-  } else {
-
-    if (xTimerStart(monitorTimer, 0) == pdPASS) {
-
-      Serial.println(
-        "Monitor Software Timer Started!"
-      );
-
-    } else {
-
-      Serial.println(
-        "ERROR: Monitor Timer start failed!"
-      );
-    }
-  }
-
-  Serial.println(
-    "All FreeRTOS Tasks Started!"
-  );
 }
 
 // ================= LOOP =================

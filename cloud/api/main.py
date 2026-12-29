@@ -1,13 +1,18 @@
+import math
 import re
 import shutil
 import sqlite3
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Optional
 
+import joblib
+import pandas as pd
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # Make cloud/ importable whatever folder uvicorn is started from.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -21,7 +26,7 @@ init_db()
 
 
 class Measurement(BaseModel):
-    timestamp_ms: int
+    timestamp_ms: int = Field(ge=0, le=2**63 - 1)  # a larger value does not fit in SQLite
     air_temperature_K: float
     process_temperature_K: float
     rotational_speed_rpm: float
@@ -34,6 +39,76 @@ class Measurement(BaseModel):
     model_version: Optional[str] = None
 
 
+class ActiveModel:
+    """The active model of model_versions, loaded once and reloaded when the active version changes.
+
+    The file is an artifact written by retrain.py: a dict with the pipeline
+    (StandardScaler + Random Forest), its decision threshold and the order of the inputs.
+    """
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.version = None
+        self.artifact = None
+
+    def get(self):
+        """(version, artifact) of the active model. Raises HTTPException if there is none."""
+        db = get_db()
+        try:
+            row = db.execute(
+                "SELECT version, file_path FROM model_versions WHERE is_active = 1 ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        finally:
+            db.close()
+        if row is None:
+            raise HTTPException(status_code=503, detail="No active model yet")
+
+        with self.lock:
+            if row["version"] != self.version:
+                path = (MODELS_DIR / row["file_path"]).resolve()
+                if MODELS_DIR.resolve() not in path.parents or not path.is_file():
+                    raise HTTPException(status_code=500, detail=f"Model file missing for {row['version']}")
+                artifact = joblib.load(path)  # a pickle: only files registered through this API
+                if not isinstance(artifact, dict) or not {"pipeline", "threshold", "features",
+                                                          "measurement_fields"} <= set(artifact):
+                    raise HTTPException(
+                        status_code=500,
+                        detail=f"Model {row['version']} has no threshold: retrain it with retrain.py")
+                # One measurement at a time: a single thread is faster than n_jobs=-1
+                if "model__n_jobs" in artifact["pipeline"].get_params():
+                    artifact["pipeline"].set_params(model__n_jobs=1)
+                self.version, self.artifact = row["version"], artifact
+            return self.version, self.artifact
+
+
+active_model = ActiveModel()
+try:
+    active_model.get()  # load it now, so the first /api/predict is not slowed by the loading
+except Exception:
+    pass  # no usable active model yet: /api/predict will give the reason
+
+
+def store_measurement(db, m, label=None, risk=None, model_version=None, source=None):
+    """Insert a measurement, and its prediction if there is one. Returns the measurement id."""
+    cur = db.execute(
+        """INSERT INTO measurements
+           (device_ts_ms, air_temperature_K, process_temperature_K,
+            rotational_speed_rpm, torque_Nm, tool_wear_min, machine_running)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (m.timestamp_ms, m.air_temperature_K, m.process_temperature_K,
+         m.rotational_speed_rpm, m.torque_Nm, m.tool_wear_min,
+         int(m.machine_running)),
+    )
+    measurement_id = cur.lastrowid
+    if label is not None:
+        db.execute(
+            """INSERT INTO predictions (measurement_id, label, risk, model_version, source)
+               VALUES (?, ?, ?, ?, ?)""",
+            (measurement_id, label, risk, model_version, source),
+        )
+    return measurement_id
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -41,28 +116,62 @@ def health():
 
 @app.post("/api/mesures")
 def receive_measurement(m: Measurement):
+    """Store a measurement and, if the Fog sent one, its prediction (scenario S2)."""
     db = get_db()
     try:
-        cur = db.execute(
-            """INSERT INTO measurements
-               (device_ts_ms, air_temperature_K, process_temperature_K,
-                rotational_speed_rpm, torque_Nm, tool_wear_min, machine_running)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (m.timestamp_ms, m.air_temperature_K, m.process_temperature_K,
-             m.rotational_speed_rpm, m.torque_Nm, m.tool_wear_min,
-             int(m.machine_running)),
-        )
-        measurement_id = cur.lastrowid
-        if m.prediction is not None:
-            db.execute(
-                """INSERT INTO predictions (measurement_id, label, risk, model_version)
-                   VALUES (?, ?, ?, ?)""",
-                (measurement_id, m.prediction, m.risk, m.model_version),
-            )
+        source = "fog" if m.prediction is not None else None
+        measurement_id = store_measurement(db, m, m.prediction, m.risk, m.model_version, source)
         db.commit()
     finally:
         db.close()
     return {"ok": True, "id": measurement_id}
+
+
+@app.post("/api/predict")
+def predict(m: Measurement, store: bool = True):
+    """Run the active model on one measurement in the Cloud (scenario S1, all-Cloud).
+
+    Same decision as the Fog: failure risk if predict_proba >= the model's threshold,
+    and no prediction when the machine is stopped (0 rpm is outside the training data).
+    With store=true (default), the measurement and the prediction are saved, with source "cloud".
+    The prediction, risk and model_version fields of the request body are ignored.
+    """
+    received_ms = int(time.time() * 1000)
+    values = [m.air_temperature_K, m.process_temperature_K, m.rotational_speed_rpm,
+              m.torque_Nm, m.tool_wear_min]
+    if not all(math.isfinite(v) for v in values):
+        raise HTTPException(status_code=422, detail="Sensor values must be finite numbers")
+
+    version = threshold = label = risk = inference_ms = None
+    if m.machine_running:
+        version, artifact = active_model.get()
+        x = pd.DataFrame([[getattr(m, f) for f in artifact["measurement_fields"]]],
+                         columns=artifact["features"])
+        t0 = time.perf_counter()
+        risk = float(artifact["pipeline"].predict_proba(x)[0, 1])
+        inference_ms = round((time.perf_counter() - t0) * 1000, 2)
+        threshold = float(artifact["threshold"])
+        label = int(risk >= threshold)
+
+    measurement_id = None
+    if store:
+        db = get_db()
+        try:
+            measurement_id = store_measurement(db, m, label, risk, version, "cloud")
+            db.commit()
+        finally:
+            db.close()
+
+    return {
+        "id": measurement_id,
+        "timestamp_ms": m.timestamp_ms,
+        "prediction": label,
+        "risk": None if risk is None else round(risk, 4),
+        "threshold": threshold,
+        "model_version": version,
+        "cloud_received_ms": received_ms,
+        "inference_ms": inference_ms,
+    }
 
 
 @app.get("/api/mesures")

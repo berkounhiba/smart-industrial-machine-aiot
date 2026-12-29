@@ -16,7 +16,8 @@ CREATE TABLE IF NOT EXISTS predictions (
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     label INTEGER,            -- 0 = normal, 1 = failure risk
     risk REAL,                -- probability between 0 and 1
-    model_version TEXT
+    model_version TEXT,
+    source TEXT               -- where the prediction was made: fog (S2) or cloud (S1)
 );
 
 CREATE TABLE IF NOT EXISTS model_versions (

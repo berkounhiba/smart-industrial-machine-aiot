@@ -9,6 +9,7 @@ SCHEMA = DATABASE_DIR / "init.sql"
 
 # Columns added after the first schema: name -> SQL type.
 MODEL_VERSIONS_MIGRATIONS = {"threshold": "REAL", "pr_auc": "REAL"}
+PREDICTIONS_MIGRATIONS = {"source": "TEXT"}
 
 
 def get_db():
@@ -30,10 +31,12 @@ def _relative_model_path(stored):
 
 
 def migrate(conn):
-    columns = {row["name"] for row in conn.execute("PRAGMA table_info(model_versions)")}
-    for name, sql_type in MODEL_VERSIONS_MIGRATIONS.items():
-        if name not in columns:
-            conn.execute(f"ALTER TABLE model_versions ADD COLUMN {name} {sql_type}")
+    for table, migrations in (("model_versions", MODEL_VERSIONS_MIGRATIONS),
+                              ("predictions", PREDICTIONS_MIGRATIONS)):
+        columns = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        for name, sql_type in migrations.items():
+            if name not in columns:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}")
 
     for row in conn.execute("SELECT id, file_path FROM model_versions").fetchall():
         relative = _relative_model_path(row["file_path"])

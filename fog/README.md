@@ -4,7 +4,9 @@
 
 \### Lancer
 
-Depuis `fog/` : `docker compose up -d`
+Première installation (mots de passe, modules et flux Node-RED) et tests pas à pas : voir le [README principal](../README.md).
+
+Ensuite, depuis `fog/` : `docker compose up -d`
 
 \- Mosquitto : port 1883
 
@@ -103,7 +105,7 @@ Variables d'environnement (valeur par défaut hors Docker) : `MQTT_HOST` (localh
 
 ### Vérifier
 
-- `docker exec mqtt_broker sh -c 'mosquitto_sub -u observateur -P "$MQTT_OBSERVATEUR_PASSWORD" -v -t "m2i2a/equipe11/fog/#"'` : un résultat par mesure reçue.
+- `docker exec mqtt_broker sh -c 'mosquitto_sub -u observateur -P $MQTT_OBSERVATEUR_PASSWORD -v -t m2i2a/equipe11/fog/#'` : un résultat par mesure reçue.
 - `curl http://localhost:8000/api/predictions` : les prédictions arrivées dans le Cloud.
 
 ### Tests effectués

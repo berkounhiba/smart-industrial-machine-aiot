@@ -65,7 +65,7 @@ Le Mosquitto local refuse les connexions anonymes. Chaque client a son compte, l
 
 Node-RED enregistre chaque mesure valide dans la table `mesures` de `/data/mesures.db` (volume `nodered_data`) : `id`, `ts` (ms), `air_temp_k`, `process_temp_k`, `rpm`, `torque_nm`, `tool_wear_min`, `running`. Le nœud « Créer la table (au démarrage) » la crée si elle n'existe pas ; une base existante est conservée.
 
-Le tableau de bord affiche cinq jauges : températures, vitesse, couple et usure. Il n'affiche pas la prédiction du Fog, visible dans le tableau de bord du Cloud.
+Le tableau de bord affiche cinq jauges : températures, vitesse, couple et usure. Le groupe « Prédiction du Fog » affiche le dernier résultat du service Fog : `NORMAL` (vert), `RISQUE DE PANNE` (rouge) ou `PAS DE PRÉDICTION` (gris, machine arrêtée ou modèle absent), avec le risque, le seuil et l'heure. Si cette heure n'avance plus, le service Fog ne répond plus.
 
 ## Service d'inférence du Fog (`fog_service/`)
 

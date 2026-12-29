@@ -156,6 +156,20 @@
         "tab": ""
     },
     {
+        "id": "c2a86f1d7e3b4095",
+        "type": "ui-group",
+        "name": "Prédiction du Fog",
+        "page": "0c5f7df0f0265364",
+        "width": 6,
+        "height": 1,
+        "order": 2,
+        "showTitle": true,
+        "className": "",
+        "visible": "true",
+        "disabled": "false",
+        "groupType": "default"
+    },
+    {
         "id": "5c837d955e0a8944",
         "type": "ui_tab",
         "name": "Home",
@@ -850,6 +864,71 @@
         "x": 510,
         "y": 140,
         "wires": []
+    },
+    {
+        "id": "d5190be7a4c26f83",
+        "type": "mqtt in",
+        "z": "f6f2187d.f17ca8",
+        "name": "Résultats du Fog",
+        "topic": "m2i2a/equipe11/fog/resultats",
+        "qos": "1",
+        "datatype": "json",
+        "broker": "237ecef9731bcfa4",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 180,
+        "y": 820,
+        "wires": [
+            [
+                "e7f3405c81ab9d26"
+            ]
+        ]
+    },
+    {
+        "id": "e7f3405c81ab9d26",
+        "type": "function",
+        "z": "f6f2187d.f17ca8",
+        "name": "État prédit",
+        "func": "// Result of the Fog service -> state shown on the dashboard\nconst r = msg.payload;\nif (!r || typeof r !== \"object\" || ![0, 1, null].includes(r.prediction)) {\n  node.warn(\"resultat du Fog invalide, message ignore\");\n  return null;\n}\nconst pct = x => (x * 100).toFixed(1).replace(\".\", \",\") + \" %\";\nconst states = {\n  1: { color: \"#c62828\", text: \"RISQUE DE PANNE\" },\n  0: { color: \"#2e7d32\", text: \"NORMAL\" },\n};\nconst state = states[r.prediction] ||\n  { color: \"#616161\", text: \"PAS DE PRÉDICTION\" };\nconst detail = r.prediction === null\n  ? \"Machine arrêtée ou modèle absent\"\n  : \"Risque \" + pct(r.risk) + \", seuil \" + pct(r.threshold) + \", modèle \" + r.model_version;\nreturn { payload: { ...state, detail, received_ms: r.fog_received_ms } };",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 430,
+        "y": 820,
+        "wires": [
+            [
+                "f0864d2b9c71e5a3"
+            ]
+        ]
+    },
+    {
+        "id": "f0864d2b9c71e5a3",
+        "type": "ui-template",
+        "z": "f6f2187d.f17ca8",
+        "group": "c2a86f1d7e3b4095",
+        "page": "",
+        "ui": "",
+        "name": "Alerte panne",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "head": "",
+        "format": "<template>\n  <div v-if=\"msg?.payload\" :style=\"{ background: msg.payload.color, color: '#ffffff', padding: '16px', borderRadius: '8px', textAlign: 'center' }\">\n    <div style=\"font-size: 1.6rem; font-weight: bold\">{{ msg.payload.text }}</div>\n    <div>{{ msg.payload.detail }}</div>\n    <div>Dernier résultat : {{ new Date(msg.payload.received_ms).toLocaleTimeString('fr-FR') }}</div>\n  </div>\n  <div v-else>En attente du service Fog</div>\n</template>",
+        "storeOutMessages": true,
+        "passthru": true,
+        "resendOnRefresh": true,
+        "templateScope": "local",
+        "className": "",
+        "x": 680,
+        "y": 820,
+        "wires": [
+            []
+        ]
     },
     {
         "id": "67a84f32fc89f407",

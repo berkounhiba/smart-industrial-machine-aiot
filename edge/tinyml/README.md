@@ -51,7 +51,7 @@ Mesures à reporter dans le tableau du rapport (étiquettes de l'annexe F.7) :
 | Recall, précision, F1 sur l'Edge | moniteur série du rejeu | [M] |
 | Flash utilisée | sortie de compilation Wokwi (« Sketch uses … bytes ») ; compiler aussi sans `clf.predict` pour isoler la part du modèle | [M] |
 | RAM statique | sortie de compilation Wokwi (« Global variables use … bytes ») | [M] |
-| Temps d'inférence | `micros()` dans le simulateur | [I] indicatif |
+| Temps d'inférence, moyenne et écart-type | `micros()` dans le simulateur ; à donner à `mesures/latence.py s3` | [I] indicatif |
 
 ## Modèle dans le sketch FreeRTOS de l'Edge
 

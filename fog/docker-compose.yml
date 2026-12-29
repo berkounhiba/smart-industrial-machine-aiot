@@ -7,6 +7,28 @@ services:
       - "1883:1883"
     volumes:
       - ./mosquitto/config/mosquitto.conf:/mosquitto/config/mosquitto.conf
+      - ./mosquitto/config/acl:/mosquitto/config/acl
+    environment:
+      MQTT_EDGE_PASSWORD: ${MQTT_EDGE_PASSWORD:?copy .env.example to .env and fill it in}
+      MQTT_NODERED_PASSWORD: ${MQTT_NODERED_PASSWORD:?copy .env.example to .env and fill it in}
+      MQTT_FOG_PASSWORD: ${MQTT_FOG_PASSWORD:?copy .env.example to .env and fill it in}
+      MQTT_OBSERVATEUR_PASSWORD: ${MQTT_OBSERVATEUR_PASSWORD:?copy .env.example to .env and fill it in}
+    # Writes the hashed password file, then starts the broker
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        f=/mosquitto/data/passwd
+        rm -f "$$f"
+        mosquitto_passwd -b -c "$$f" edge "$$MQTT_EDGE_PASSWORD"
+        mosquitto_passwd -b "$$f" nodered "$$MQTT_NODERED_PASSWORD"
+        mosquitto_passwd -b "$$f" fog "$$MQTT_FOG_PASSWORD"
+        mosquitto_passwd -b "$$f" observateur "$$MQTT_OBSERVATEUR_PASSWORD"
+        chown mosquitto:mosquitto "$$f"
+        chmod 600 "$$f"
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
+    restart: unless-stopped
 
   nodered:
     image: nodered/node-red:latest
@@ -25,6 +47,8 @@ services:
       - mosquitto
     environment:
       MQTT_HOST: mosquitto
+      MQTT_USERNAME: fog
+      MQTT_PASSWORD: ${MQTT_FOG_PASSWORD:?copy .env.example to .env and fill it in}
       # Cloud API on this PC (uvicorn started with --host 0.0.0.0 --port 8000)
       CLOUD_URL: http://host.docker.internal:8000
     extra_hosts:

@@ -30,12 +30,29 @@ ESP32 (simulé sous Wokwi) → broker public HiveMQ (`m2i2a/equipe11/edge/capteu
 
 \- Les données viennent d'une simulation Wokwi, pas de mesures réelles.
 
-\- Mosquitto en mode anonyme (test) ; authentification + ACL : à faire.
+\- Mosquitto local : mot de passe obligatoire et droits par topic (ACL), voir « Sécurité MQTT ». Pas de TLS : les échanges ne sont pas chiffrés.
 
 \- HiveMQ public : sans authentification, donc non sécurisé.
 
 \- Le pont Mosquitto → HiveMQ a été abandonné, remplacé par le relais Node-RED.
 
+
+## Sécurité MQTT
+
+Le Mosquitto local refuse les connexions anonymes. Chaque client a son compte, limité à ses topics (`mosquitto/config/acl`) ; le reste est refusé.
+
+| Compte | Peut publier sur | Peut lire |
+|---|---|---|
+| `edge` | `m2i2a/equipe11/edge/capteurs` | rien |
+| `nodered` | `m2i2a/equipe11/edge/capteurs` (relais HiveMQ) | `m2i2a/equipe11/edge/#` et `m2i2a/equipe11/fog/#` |
+| `fog` | `m2i2a/equipe11/fog/resultats` | `m2i2a/equipe11/edge/capteurs` |
+| `observateur` | rien | `m2i2a/equipe11/#` |
+
+**Mots de passe :** copier `.env.example` en `.env` et y choisir quatre mots de passe (lettres et chiffres). `.env` est ignoré par git. Au démarrage, le conteneur en tire un fichier haché. Après un changement : `docker compose up -d`.
+
+**Limites :** sans TLS, mots de passe et mesures circulent en clair sur le réseau local. Le trajet Wokwi → HiveMQ public reste sans authentification : n'importe qui peut publier sur le topic, et Node-RED relaie ces messages.
+
+**Tests effectués :** hors Docker, avec Mosquitto 2.0.15 et 2.1.4 pour Windows. Connexion anonyme, mauvais mot de passe et compte inconnu refusés ; chaque compte limité aux droits du tableau ; service Fog connecté avec son compte, prédiction reçue par le Cloud. Le démarrage du conteneur n'a pas été testé.
 
 ## Service d'inférence du Fog (`fog_service/`)
 
@@ -62,18 +79,18 @@ Message publié :
 ### Lancer
 
 1. Cloud sur le même PC, joignable depuis Docker : depuis `cloud/`, `uvicorn api.main:app --host 0.0.0.0 --port 8000`.
-2. Depuis `fog/` : `docker compose up -d --build`.
+2. Depuis `fog/`, une fois `.env` créé (voir « Sécurité MQTT ») : `docker compose up -d --build`.
 3. Suivre le service : `docker compose logs -f fog`.
 
 Si le Cloud tourne sur une autre machine, remplacer `CLOUD_URL` dans `docker-compose.yml` par son adresse.
 
 Sans Docker : `pip install -r fog_service/requirements.txt`, puis `python fog_service/service.py`.
 
-Variables d'environnement (valeur par défaut hors Docker) : `MQTT_HOST` (localhost), `MQTT_PORT` (1883), `MQTT_USERNAME` et `MQTT_PASSWORD` (vides : broker anonyme), `MQTT_TOPIC_IN`, `MQTT_TOPIC_OUT`, `CLOUD_URL` (http://127.0.0.1:8000), `DATA_DIR` (`fog_service/data`), `MODEL_CHECK_S` (300), `BUFFER_MAX` (100000).
+Variables d'environnement (valeur par défaut hors Docker) : `MQTT_HOST` (localhost), `MQTT_PORT` (1883), `MQTT_USERNAME` et `MQTT_PASSWORD` (vides ; à renseigner avec le compte `fog`, car le broker refuse l'anonyme), `MQTT_TOPIC_IN`, `MQTT_TOPIC_OUT`, `CLOUD_URL` (http://127.0.0.1:8000), `DATA_DIR` (`fog_service/data`), `MODEL_CHECK_S` (300), `BUFFER_MAX` (100000).
 
 ### Vérifier
 
-- `docker exec mqtt_broker mosquitto_sub -v -t "m2i2a/equipe11/fog/#"` : un résultat par mesure reçue.
+- `docker exec mqtt_broker sh -c 'mosquitto_sub -u observateur -P "$MQTT_OBSERVATEUR_PASSWORD" -v -t "m2i2a/equipe11/fog/#"'` : un résultat par mesure reçue.
 - `curl http://localhost:8000/api/predictions` : les prédictions arrivées dans le Cloud.
 
 ### Tests effectués

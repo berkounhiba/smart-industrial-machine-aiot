@@ -51,7 +51,11 @@
         "willPayload": "",
         "willMsg": {},
         "userProps": "",
-        "sessionExpiry": ""
+        "sessionExpiry": "",
+        "credentials": {
+            "user": "${MQTT_USERNAME}",
+            "password": "${MQTT_PASSWORD}"
+        }
     },
     {
         "id": "f3fc16c3d6ce1745",

@@ -50,9 +50,16 @@ Le Mosquitto local refuse les connexions anonymes. Chaque client a son compte, l
 
 **Mots de passe :** copier `.env.example` en `.env` et y choisir quatre mots de passe (lettres et chiffres). `.env` est ignoré par git. Au démarrage, le conteneur en tire un fichier haché. Après un changement : `docker compose up -d`.
 
+**Clients :**
+
+- Service Fog et Node-RED : `docker-compose.yml` leur donne leur compte (`MQTT_USERNAME`, `MQTT_PASSWORD`) à partir de `.env`.
+- Node-RED : dans `nodered/flows_fog.json`, le broker « mosquitto » a pour identifiants `${MQTT_USERNAME}` et `${MQTT_PASSWORD}`, jamais le mot de passe lui-même. Première installation : menu Import, choisir ce fichier, puis Deploy. Si le flux est déjà dans votre Node-RED : ouvrir le broker « mosquitto », onglet Security, y saisir ces deux textes, puis Deploy.
+- Simulateur : `python tools/edge_sim.py` se connecte avec le compte `edge` et lit son mot de passe dans `.env`. `MQTT_HOST` et `MQTT_PORT` changent l'adresse du broker.
+- ESP32 (Wokwi) : inchangé, il publie sur HiveMQ public, sans compte.
+
 **Limites :** sans TLS, mots de passe et mesures circulent en clair sur le réseau local. Le trajet Wokwi → HiveMQ public reste sans authentification : n'importe qui peut publier sur le topic, et Node-RED relaie ces messages.
 
-**Tests effectués :** hors Docker, avec Mosquitto 2.0.15 et 2.1.4 pour Windows. Connexion anonyme, mauvais mot de passe et compte inconnu refusés ; chaque compte limité aux droits du tableau ; service Fog connecté avec son compte, prédiction reçue par le Cloud. Le démarrage du conteneur n'a pas été testé.
+**Tests effectués :** hors Docker, avec Mosquitto 2.0.15 et 2.1.4 pour Windows. Connexion anonyme, mauvais mot de passe et compte inconnu refusés ; chaque compte limité aux droits du tableau ; service Fog connecté avec son compte, prédiction reçue par le Cloud. Flux Node-RED 5.0.12 connecté avec le compte `nodered`, relais vers le Fog puis le Cloud (un second Mosquitto local remplaçait HiveMQ) ; simulateur accepté avec le bon mot de passe, arrêté avec un message clair sinon. Le démarrage des conteneurs n'a pas été testé.
 
 ## Service d'inférence du Fog (`fog_service/`)
 

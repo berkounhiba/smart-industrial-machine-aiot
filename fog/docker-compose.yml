@@ -37,6 +37,10 @@ services:
       - "1880:1880"
     depends_on:
       - mosquitto
+    environment:
+      # Read by the "mosquitto" broker node of flows_fog.json
+      MQTT_USERNAME: nodered
+      MQTT_PASSWORD: ${MQTT_NODERED_PASSWORD:?copy .env.example to .env and fill it in}
     volumes:
       - nodered_data:/data
 

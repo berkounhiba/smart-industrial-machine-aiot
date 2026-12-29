@@ -61,6 +61,12 @@ Le Mosquitto local refuse les connexions anonymes. Chaque client a son compte, l
 
 **Tests effectués :** hors Docker, avec Mosquitto 2.0.15 et 2.1.4 pour Windows. Connexion anonyme, mauvais mot de passe et compte inconnu refusés ; chaque compte limité aux droits du tableau ; service Fog connecté avec son compte, prédiction reçue par le Cloud. Flux Node-RED 5.0.12 connecté avec le compte `nodered`, relais vers le Fog puis le Cloud (un second Mosquitto local remplaçait HiveMQ) ; simulateur accepté avec le bon mot de passe, arrêté avec un message clair sinon. Le démarrage des conteneurs n'a pas été testé.
 
+## Base locale et tableau de bord Node-RED
+
+Node-RED enregistre chaque mesure valide dans la table `mesures` de `/data/mesures.db` (volume `nodered_data`) : `id`, `ts` (ms), `air_temp_k`, `process_temp_k`, `rpm`, `torque_nm`, `tool_wear_min`, `running`. Le nœud « Créer la table (au démarrage) » la crée si elle n'existe pas ; une base existante est conservée.
+
+Le tableau de bord affiche cinq jauges : températures, vitesse, couple et usure. Il n'affiche pas la prédiction du Fog, visible dans le tableau de bord du Cloud.
+
 ## Service d'inférence du Fog (`fog_service/`)
 
 `fog_service/service.py` (conteneur `fog_inference`) complète la chaîne Edge → Fog → Cloud :

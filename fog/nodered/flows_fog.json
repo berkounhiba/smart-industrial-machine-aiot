@@ -380,12 +380,7 @@
         "wires": [
             [
                 "caa8fc6a7949bb11",
-                "7c54d2159805674f",
-                "64a8fb0e5eaf831e",
-                "a68eebc07b4ad690",
-                "f24b33fed268e5aa",
-                "5c3d434ae7e8a23d",
-                "255e539c3120b939"
+                "64a8fb0e5eaf831e"
             ]
         ]
     },
@@ -406,7 +401,12 @@
         "wires": [
             [
                 "9614338c6d89a6e2",
-                "66459f312b6905ae"
+                "66459f312b6905ae",
+                "7c54d2159805674f",
+                "a68eebc07b4ad690",
+                "f24b33fed268e5aa",
+                "5c3d434ae7e8a23d",
+                "255e539c3120b939"
             ]
         ]
     },
@@ -440,6 +440,30 @@
         "wires": [
             [
                 "9614338c6d89a6e2"
+            ]
+        ]
+    },
+    {
+        "id": "b41d7c0e52a9f638",
+        "type": "inject",
+        "z": "f6f2187d.f17ca8",
+        "name": "Créer la table (au démarrage)",
+        "props": [
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": 0.1,
+        "topic": "CREATE TABLE IF NOT EXISTS mesures (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, air_temp_k REAL, process_temp_k REAL, rpm REAL, torque_nm REAL, tool_wear_min REAL, running INTEGER);",
+        "x": 210,
+        "y": 520,
+        "wires": [
+            [
+                "66459f312b6905ae"
             ]
         ]
     },

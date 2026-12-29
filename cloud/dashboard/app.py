@@ -1,8 +1,11 @@
+import os
+
+import altair as alt
 import pandas as pd
 import requests
 import streamlit as st
 
-API = "http://127.0.0.1:8000"
+API = os.environ.get("CLOUD_API_URL", "http://127.0.0.1:8000")
 st.set_page_config(page_title="Smart Industrial Maintenance", layout="wide")
 st.title("Smart Industrial Maintenance - Cloud dashboard")
 
@@ -23,7 +26,7 @@ try:
     models = pd.DataFrame(get("/api/modeles"))
     status = get("/api/retrain/status")
 except requests.exceptions.RequestException:
-    st.error("Cannot reach the API. Is uvicorn running on port 8000?")
+    st.error(f"Cannot reach the API. Is uvicorn running at {API}?")
     st.stop()
 
 if meas.empty:
@@ -33,11 +36,11 @@ if meas.empty:
 meas = meas.sort_values("id")
 if not preds.empty:
     data = meas.merge(
-        preds[["measurement_id", "label", "risk", "model_version"]],
+        preds[["measurement_id", "label", "risk", "model_version", "source"]],
         left_on="id", right_on="measurement_id", how="left",
     )
 else:
-    data = meas.assign(label=None, risk=None, model_version=None)
+    data = meas.assign(label=None, risk=None, model_version=None, source=None)
 
 active = models[models["is_active"] == 1]["version"].tolist() if not models.empty else []
 
@@ -54,7 +57,12 @@ if status["should_retrain"]:
 left, right = st.columns(2)
 with left:
     st.subheader("Temperatures (K)")
-    st.line_chart(data.set_index("id")[["air_temperature_K", "process_temperature_K"]])
+    temperatures = data.melt("id", ["air_temperature_K", "process_temperature_K"], "sensor", "K")
+    # Axis not starting at 0 K: variations are only a few kelvins
+    st.altair_chart(alt.Chart(temperatures).mark_line().encode(
+        x=alt.X("id:Q", scale=alt.Scale(zero=False, nice=False), title=None),
+        y=alt.Y("K:Q", scale=alt.Scale(zero=False), title=None),
+        color=alt.Color("sensor:N", legend=alt.Legend(orient="bottom", title=None))))
     st.subheader("Torque (Nm)")
     st.line_chart(data.set_index("id")["torque_Nm"])
 with right:
@@ -68,7 +76,10 @@ st.line_chart(data.set_index("id")["tool_wear_min"])
 
 # History
 st.subheader("Latest measurements and predictions")
-st.dataframe(data.sort_values("id", ascending=False).head(50), use_container_width=True)
+st.caption("source: where the prediction was made, fog (S2) or cloud (S1). Empty when the machine is stopped.")
+first = ["id", "received_at", "label", "risk", "source", "model_version"]
+others = [c for c in data.columns if c not in first + ["measurement_id"]]
+st.dataframe(data.sort_values("id", ascending=False).head(50)[first + others], hide_index=True)
 
 st.subheader("Model versions")
-st.dataframe(models, use_container_width=True)
+st.dataframe(models)

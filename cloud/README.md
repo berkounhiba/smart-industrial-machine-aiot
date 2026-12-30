@@ -20,6 +20,21 @@ streamlit run dashboard/app.py
 
 Dans deux terminaux. Si l'API est sur une autre machine, avant `streamlit` : `$env:CLOUD_API_URL = "http://adresse:8000"`.
 
+### L'API dans Docker (au choix)
+
+Remplace la commande `uvicorn` ci-dessus. Arrêter d'abord l'API si elle tourne déjà : les deux utilisent le port 8000.
+
+```powershell
+docker build -t cloud-api .
+docker run -d --name cloud_api -p 8000:8000 cloud-api
+docker logs -f cloud_api
+```
+
+- L'adresse ne change pas : le Fog, Streamlit et `retrain.py` fonctionnent sans modification. Streamlit reste hors du conteneur.
+- L'image contient une copie de `cloud.db` et de `models/` au moment du `docker build`. Ensuite, le conteneur écrit dans sa propre copie : le `cloud.db` du dossier ne change plus.
+- `docker stop cloud_api` puis `docker start cloud_api` gardent les mesures. **`docker rm` les efface.** Pour les sauvegarder avant : `docker cp cloud_api:/app/cloud.db cloud_docker.db`.
+- Après une modification du code : `docker rm -f cloud_api`, puis refaire `docker build` et `docker run`.
+
 Toutes les routes sont dans [shared/api_contract.md](../shared/api_contract.md) et s'essaient sur http://localhost:8000/docs.
 
 ## Tester
@@ -35,4 +50,5 @@ Le test 4 ajoute un modèle dans `models/` et une ligne dans `cloud.db` : ne pas
 ## Limites
 
 - L'API n'a pas d'authentification.
-- `Dockerfile` est vide : le Cloud se lance sans conteneur.
+- Le conteneur Docker de l'API n'a pas encore été testé.
+- Dans Docker sur le même PC que le Fog, le Cloud n'ajoute presque pas de délai réseau : la latence de S1 reste sous-estimée.

@@ -42,7 +42,16 @@ if not preds.empty:
 else:
     data = meas.assign(label=None, risk=None, model_version=None, source=None)
 
+# The database stores UTC; display the local time (Algeria, UTC+1)
+data["received_at"] = (
+    pd.to_datetime(data["received_at"], utc=True)
+    .dt.tz_convert("Africa/Algiers")
+    .dt.strftime("%Y-%m-%d %H:%M:%S")
+)
+
+
 active = models[models["is_active"] == 1]["version"].tolist() if not models.empty else []
+
 
 # KPIs
 c1, c2, c3, c4 = st.columns(4)

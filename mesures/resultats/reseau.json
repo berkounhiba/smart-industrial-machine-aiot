@@ -1,0 +1,52 @@
+{
+  "date": "2027-01-01T23:13:08+01:00",
+  "etiquette": "[M]",
+  "messages_mesures": {
+    "S1": 200,
+    "S2": 200,
+    "S3": 94
+  },
+  "periode_s": 2.0,
+  "part_alertes_edge": 0.06266666666666666,
+  "scenarios": {
+    "S1": {
+      "messages_par_min": 30.0,
+      "octets_par_message_edge": {
+        "montant": 460.62,
+        "descendant": 300.88
+      },
+      "octets_par_message_cloud": {
+        "montant": 460.62,
+        "descendant": 300.88
+      },
+      "edge_octets_par_min": 22845.0,
+      "cloud_octets_par_min": 22845.0
+    },
+    "S2": {
+      "messages_par_min": 30.0,
+      "octets_par_message_edge": {
+        "montant": 253.62,
+        "descendant": 0.0
+      },
+      "octets_par_message_cloud": {
+        "montant": 477.43,
+        "descendant": 145.0
+      },
+      "edge_octets_par_min": 7616.6,
+      "cloud_octets_par_min": 18672.9
+    },
+    "S3": {
+      "messages_par_min": 1.88,
+      "octets_par_message_edge": {
+        "montant": 254.6595744680851,
+        "descendant": 0.0
+      },
+      "octets_par_message_cloud": {
+        "montant": 477.43,
+        "descendant": 145.0
+      },
+      "edge_octets_par_min": 486.76,
+      "cloud_octets_par_min": 1170.1684
+    }
+  }
+}

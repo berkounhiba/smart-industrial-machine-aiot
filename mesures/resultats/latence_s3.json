@@ -1,0 +1,11 @@
+{
+  "date": "2027-01-01T23:13:10+01:00",
+  "scenario": "S3",
+  "etiquette": "[I]",
+  "conditions": "Wokwi, micros() autour de clf.predict, décision sans réseau",
+  "latence_ms": {
+    "n": 1500,
+    "moyenne": 0.07106,
+    "ecart_type": 0.02675
+  }
+}

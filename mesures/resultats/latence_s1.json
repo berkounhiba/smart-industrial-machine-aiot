@@ -1,0 +1,28 @@
+{
+  "date": "2027-01-01T23:11:03+01:00",
+  "scenario": "S1",
+  "etiquette": "[M]",
+  "conditions": "Cloud sur le même PC : réseau Internet non compté",
+  "modeles": [
+    "v2"
+  ],
+  "sans_reponse": 0,
+  "latence_ms": {
+    "n": 200,
+    "moyenne": 56.113400499907584,
+    "ecart_type": 29.890934366811383,
+    "mediane": 44.7856499995396,
+    "p95": 120.64188999938779,
+    "min": 35.41920000134269,
+    "max": 232.92589999982738
+  },
+  "inference_ms": {
+    "n": 200,
+    "moyenne": 49.423500000000004,
+    "ecart_type": 28.35051123323757,
+    "mediane": 38.495000000000005,
+    "p95": 111.102,
+    "min": 30.48,
+    "max": 220.24
+  }
+}
